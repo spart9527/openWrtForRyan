@@ -490,12 +490,25 @@ jobs:
           ccache -d .ccache -o compiler_check=content
           echo "==> ccache stats before compile"
           ccache -s -d .ccache || true
-          make -j$(($(nproc)+1)) || {
+          # 软超时 300 分钟：job 上限是 360 分钟，前面的准备和下载源码还要占一段时间。
+          # 到点先用 TERM 让 make 停止（--kill-after=60s 仍未退出再 KILL），本步骤不立刻失败，
+          # 让后面的缓存保存步骤照常执行，把已编译的进度存下来；
+          # 保存完缓存后由 "Fail if compile hit soft timeout" 让 job 失败，不收集产物、不发布 Release。
+          echo "timed_out=false" >> "$GITHUB_OUTPUT"
+          rc=0
+          timeout --signal=TERM --kill-after=60 300m make -j$(($(nproc)+1)) || rc=$?
+          if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            echo "timed_out=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Compile hit the 300-minute soft timeout (exit $rc); saving caches before failing the job."
+            ccache -s -d .ccache || true
+            exit 0
+          fi
+          if [ "$rc" -ne 0 ]; then
             log=$(mktemp)
             make -j1 V=s >"$log" 2>&1 || true
             tail -n 80 "$log"
             exit 1
-          }
+          fi
           echo "==> ccache stats after compile"
           ccache -s -d .ccache || true
           df -hT
@@ -572,6 +585,12 @@ jobs:
         with:
           path: openwrt/dl
           key: x86_64-dl-v3-${{ hashFiles('packages.txt') }}
+
+      - name: Fail if compile hit soft timeout
+        if: steps.compile.outputs.timed_out == 'true'
+        run: |
+          echo "ERROR: Compile stopped at the 300-minute soft timeout. Caches were saved; re-run the workflow to continue from cache." >&2
+          exit 1
 
       - name: Collect artifacts
         run: |
