@@ -43,8 +43,5 @@ nginx-ssl
 # --- 界面 / 系统 ---
 luci-theme-argon
 luci-app-ttyd
-luci-app-advancedplus
-luci-app-syscontrol
-luci-app-wizard
 luci-app-fan
 luci-app-wifihistory
